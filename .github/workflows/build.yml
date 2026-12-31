@@ -1,0 +1,108 @@
+APK
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Crea app
+        run: |
+          mkdir -p app/src/main/java/com/telefonospento
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "TelefonoSpento"
+          include ":app"
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id "com.android.application" version "8.5.2" apply false }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id "com.android.application" }
+          android {
+            namespace "com.telefonospento"
+            compileSdk 34
+            defaultConfig { applicationId "com.telefonospento"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Telefono Spento" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/telefonospento/MainActivity.java <<'EOF'
+          package com.telefonospento;
+          import android.app.Activity;
+          import android.content.*;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.view.Gravity;
+          import android.widget.*;
+          import java.util.Calendar;
+          public class MainActivity extends Activity {
+            SharedPreferences p;
+            protected void onCreate(Bundle b){ super.onCreate(b); p=getSharedPreferences("ts",0); show(); }
+            protected void onResume(){ super.onResume(); show(); }
+            public void onBackPressed(){ if(!locked()) super.onBackPressed(); }
+            boolean locked(){
+              int h=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+              boolean night=h>=21||h<7;
+              long until=p.getLong("unlockUntil",0);
+              return night && System.currentTimeMillis()>until;
+            }
+            TextView tv(String s,int size){ TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(Color.WHITE); t.setGravity(Gravity.CENTER); t.setPadding(20,20,20,20); return t; }
+            void show(){
+              LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER);
+              l.setBackgroundColor(Color.rgb(10,18,48)); l.setPadding(50,50,50,50);
+              String pin=p.getString("pin",null);
+              if(pin==null){
+                l.addView(tv("Telefono Spento",32));
+                l.addView(tv("Genitore: scegli il codice segreto di 4 numeri",18));
+                EditText e=new EditText(this); e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD); e.setTextColor(Color.WHITE); e.setGravity(Gravity.CENTER); l.addView(e);
+                Button btn=new Button(this); btn.setText("Salva codice");
+                btn.setOnClickListener(v->{ if(e.getText().length()==4){ p.edit().putString("pin",e.getText().toString()).apply(); show(); } else Toast.makeText(this,"Servono 4 numeri",Toast.LENGTH_SHORT).show(); });
+                l.addView(btn);
+              } else if(locked()){
+                l.addView(tv("🌙",60));
+                l.addView(tv("Telefono Spento",34));
+                l.addView(tv("È ora di dormire",22));
+                l.addView(tv("Buonanotte, papà",20));
+                l.addView(tv("Si riaccende alle 07:00",18));
+                Button em=new Button(this); em.setText("Chiamata di emergenza");
+                em.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:112"))));
+                l.addView(em);
+                EditText e=new EditText(this); e.setHint("Codice genitore"); e.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD); e.setTextColor(Color.WHITE); e.setHintTextColor(Color.GRAY); e.setGravity(Gravity.CENTER); l.addView(e);
+                Button un=new Button(this); un.setText("Sblocca");
+                un.setOnClickListener(v->{ if(e.getText().toString().equals(pin)){ p.edit().putLong("unlockUntil",System.currentTimeMillis()+15*60*1000).apply(); show(); } else Toast.makeText(this,"Codice sbagliato",Toast.LENGTH_SHORT).show(); });
+                l.addView(un);
+              } else {
+                l.addView(tv("🌙",60));
+                l.addView(tv("Telefono Spento",32));
+                l.addView(tv("Blocco attivo dalle 21:00 alle 07:00",20));
+                l.addView(tv("Cornelia, Ana, Elio e Leo",18));
+              }
+              setContentView(l);
+            }
+          }
+          EOF
+          gradle wrapper --gradle-version 8.7
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TelefonoSpento-APK
+          path: app/build/outputs
